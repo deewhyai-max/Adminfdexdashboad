@@ -82,8 +82,30 @@ export interface UserProfile {
   address?: string | null;
   is_approved: boolean;
   role?: string | null;
+  subscription_status?: string | null;
+  due_message?: string | null;
+  subscription_expires_at?: string | null;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface UserAuthorization {
+  user_id: string;
+  status?: string | null;
+  subscription_expires_at?: string | null;
+  due_message?: string | null;
+  monthly_fee?: number | null;
+  whatsapp_number?: string | null;
+}
+
+export interface UserNotification {
+  id: string;
+  user_id: string;
+  title?: string | null;
+  message: string;
+  type?: string | null;
+  is_read?: boolean;
+  created_at?: string;
 }
 
 export interface AppState {

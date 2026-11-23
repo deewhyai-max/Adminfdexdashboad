@@ -1391,9 +1391,44 @@ export default function ManageShipment({ shipment, onClose, onUpdate, onSyncComp
                       Package Specifications
                     </div>
 
+                    {/* Quick Package Categories */}
+                    <div className="space-y-1">
+                      <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest block px-1">Quick Select</label>
+                      <div className="flex flex-wrap gap-1">
+                        {[
+                          { label: '🚗 Car / Vehicle', type: 'Car / Vehicle' },
+                          { label: '📦 Box', type: 'Box' },
+                          { label: '✉️ Envelope', type: 'FedEx Envelope' },
+                          { label: '🏗️ Freight', type: 'Pallet / Freight' },
+                          { label: '✍️ Custom', type: 'Custom (Write your own)' }
+                        ].map(item => {
+                          const isSelected = packageType === item.type || (item.type === 'Car / Vehicle' && packageType?.includes('Car'));
+                          return (
+                            <button
+                              key={item.label}
+                              type="button"
+                              onClick={() => {
+                                setPackageType(item.type);
+                                if (!item.type.includes('Custom') && !item.type.includes('Car')) {
+                                  setCustomPackageInput('');
+                                }
+                              }}
+                              className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'bg-fedex-purple text-white shadow-xs'
+                                  : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-300'
+                              }`}
+                            >
+                              {item.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between px-1">
-                        <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest block">Package Type</label>
+                        <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest block">Package Options</label>
                         {packageType && (packageType.includes('Car') || packageType.includes('Vehicle')) && (
                           <span className="inline-flex items-center gap-1 text-[8px] font-black text-fedex-purple bg-purple-50 px-1.5 py-0.5 rounded">
                             <Car className="w-2.5 h-2.5" /> Vehicle Transport
@@ -1425,7 +1460,7 @@ export default function ManageShipment({ shipment, onClose, onUpdate, onSyncComp
                         packageType === 'Car / Vehicle' ||
                         packageType === 'Car / Automobile Transport' ||
                         !PACKAGE_TYPE_OPTIONS.includes(packageType)) && (
-                        <div className="mt-1.5 p-2 bg-purple-50/70 border border-purple-200/80 rounded-xl space-y-1">
+                        <div className="mt-1.5 p-2.5 bg-purple-50/80 border border-purple-200 rounded-xl space-y-1.5">
                           <label className="text-[8px] font-black uppercase tracking-wider text-fedex-purple flex items-center justify-between">
                             <span className="flex items-center gap-1">
                               {packageType?.includes('Car') || packageType?.includes('Vehicle') ? (
@@ -1437,7 +1472,7 @@ export default function ManageShipment({ shipment, onClose, onUpdate, onSyncComp
                                 ? 'Specify Vehicle Details (Make, Model, Year)'
                                 : 'Write Custom Package Description'}
                             </span>
-                            <span className="text-[8px] font-bold text-slate-400 lowercase">saved with shipment</span>
+                            <span className="text-[8px] font-bold text-slate-400 uppercase">Direct Input</span>
                           </label>
                           <input
                             type="text"
@@ -1452,9 +1487,61 @@ export default function ManageShipment({ shipment, onClose, onUpdate, onSyncComp
                               setCustomPackageInput(val);
                               setPackageName(val);
                             }}
-                            className="w-full bg-white border border-purple-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-900 outline-none focus:border-fedex-purple shadow-xs"
+                            className="w-full bg-white border border-purple-200 rounded-lg px-2.5 py-2 text-xs font-bold text-slate-900 outline-none focus:border-fedex-purple shadow-xs"
                             style={{ fontSize: '16px' }}
                           />
+
+                          {/* Quick Suggestions for Car or Custom */}
+                          {packageType?.includes('Car') || packageType?.includes('Vehicle') ? (
+                            <div className="flex flex-wrap gap-1 items-center pt-0.5">
+                              <span className="text-[8px] font-bold text-slate-400 mr-0.5">Suggestions:</span>
+                              {['Sedan', 'SUV', 'Luxury Sports Car', 'Truck', 'Electric (EV)'].map(preset => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => {
+                                    setCustomPackageInput(preset);
+                                    setPackageName(preset);
+                                  }}
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold transition-all cursor-pointer ${
+                                    customPackageInput === preset
+                                      ? 'bg-fedex-purple text-white'
+                                      : 'bg-white border border-purple-200 text-purple-700 hover:bg-purple-100'
+                                  }`}
+                                >
+                                  + {preset}
+                                </button>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap gap-1 items-center pt-0.5">
+                              <span className="text-[8px] font-bold text-slate-400 mr-0.5">Examples:</span>
+                              {['Luxury Watch', 'Electronics', 'Machinery', 'Vault Crate'].map(preset => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => {
+                                    setCustomPackageInput(preset);
+                                    setPackageName(preset);
+                                  }}
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold transition-all cursor-pointer ${
+                                    customPackageInput === preset
+                                      ? 'bg-fedex-purple text-white'
+                                      : 'bg-white border border-purple-200 text-purple-700 hover:bg-purple-100'
+                                  }`}
+                                >
+                                  + {preset}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="text-[9px] font-bold text-slate-500 flex items-center gap-1 pt-1 border-t border-purple-100">
+                            <span>Saved as:</span>
+                            <span className="font-black text-fedex-purple bg-white px-1.5 py-0.5 rounded border border-purple-200">
+                              {customPackageInput?.trim() || packageType || 'Box'}
+                            </span>
+                          </div>
                         </div>
                       )}
                     </div>

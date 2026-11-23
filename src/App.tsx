@@ -24,14 +24,17 @@ import {
   Car,
   ArrowRight,
   ShieldCheck,
-  Edit3
+  Edit3,
+  MessageCircle,
+  Bell
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Shipment, ShipmentStatus, User, UserProfile } from './types';
+import { Shipment, ShipmentStatus, User, UserProfile, UserAuthorization, UserNotification } from './types';
 import TheForge from './components/TheForge';
 import ManageShipment from './components/ManageShipment';
 import AuthGateway from './components/AuthGateway';
 import PendingApproval from './components/PendingApproval';
+import SubscriptionDue from './components/SubscriptionDue';
 import ProfileModal from './components/ProfileModal';
 import { supabase } from './lib/supabase';
 
@@ -81,12 +84,15 @@ export default function App() {
   const [user, setUser] = useState<any | null>(null);
   const [isAuthReady, setIsAuthReady] = useState(false);
   
-  // Profile & Approval State
+  // Profile, Approval & Subscription State
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [authRow, setAuthRow] = useState<UserAuthorization | null>(null);
+  const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [isProfileLoading, setIsProfileLoading] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isProfilePromptOpen, setIsProfilePromptOpen] = useState(false);
   const [dismissProfileBanner, setDismissProfileBanner] = useState(false);
+  const [dismissDueBanner, setDismissDueBanner] = useState(false);
 
   const [savedShipments, setSavedShipments] = useState<Shipment[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -95,7 +101,27 @@ export default function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [selectedShipment, setSelectedShipment] = useState<Shipment | null>(null);
 
+  const isSubscriptionDue = Boolean(
+    profile?.subscription_status === 'expired' ||
+    profile?.subscription_status === 'suspended' ||
+    authRow?.status === 'expired' ||
+    authRow?.status === 'suspended' ||
+    (authRow?.subscription_expires_at && new Date(authRow.subscription_expires_at) <= new Date()) ||
+    (profile?.subscription_expires_at && new Date(profile.subscription_expires_at) <= new Date())
+  );
+
+  const customNoticeMessage =
+    profile?.due_message?.trim() ||
+    authRow?.due_message?.trim() ||
+    notifications[0]?.message?.trim() ||
+    '';
+
+  const dueMessage =
+    customNoticeMessage ||
+    'Your monthly Global Dispatch subscription (₦5,000) is DUE for renewal. Send your ₦5,000 payment receipt via WhatsApp (+2347018204527) to unlock your account.';
+
   const handleOpenForge = () => {
+    if ((profile && !profile.is_approved) || isSubscriptionDue) return;
     try {
       localStorage.removeItem('forge_form_cache');
     } catch {}
@@ -133,8 +159,45 @@ export default function App() {
         const userProf = data as UserProfile;
         setProfile(userProf);
 
-        // If approved, check if profile is complete
-        if (userProf.is_approved) {
+        // Fetch user_authorizations for subscription status & expiry
+        try {
+          const { data: uaData, error: uaError } = await supabase
+            .from('user_authorizations')
+            .select('user_id, status, subscription_expires_at, due_message')
+            .eq('user_id', uid)
+            .maybeSingle();
+
+          if (!uaError && uaData) {
+            setAuthRow(uaData as UserAuthorization);
+          } else if (!uaError && !uaData) {
+            setAuthRow(null);
+          }
+        } catch (uaErr) {
+          console.warn('user_authorizations lookup skipped:', uaErr);
+        }
+
+        // Fetch unread/recent user_notifications if table exists
+        try {
+          const { data: notifData, error: notifError } = await supabase
+            .from('user_notifications')
+            .select('*')
+            .eq('user_id', uid)
+            .order('created_at', { ascending: false })
+            .limit(5);
+
+          if (!notifError && Array.isArray(notifData)) {
+            setNotifications(notifData.filter((n: any) => n.is_read !== true) as UserNotification[]);
+          }
+        } catch (notifErr) {
+          console.warn('user_notifications lookup skipped:', notifErr);
+        }
+
+        const isRowDue =
+          userProf.subscription_status === 'expired' ||
+          userProf.subscription_status === 'suspended';
+
+        // If approved and not due, check if profile is complete
+        if (userProf.is_approved && !isRowDue) {
           const isComplete = Boolean(
             userProf.name?.trim() && 
             userProf.username?.trim() && 
@@ -201,7 +264,7 @@ export default function App() {
 
         // --- Real-time Subscription Setup ---
         const channel = supabase
-          .channel('shipments_realtime')
+          .channel(`user_ledger_realtime_${activeUser.id}`)
           .on(
             'postgres_changes',
             { event: '*', schema: 'public', table: 'shipments', filter: `user_id=eq.${activeUser.id}` },
@@ -221,6 +284,33 @@ export default function App() {
               }
             }
           )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'profiles', filter: `id=eq.${activeUser.id}` },
+            (payload) => {
+              if (payload.new) {
+                setProfile(payload.new as UserProfile);
+              }
+            }
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'user_authorizations', filter: `user_id=eq.${activeUser.id}` },
+            (payload) => {
+              if (payload.eventType === 'DELETE') {
+                setAuthRow(null);
+              } else if (payload.new) {
+                setAuthRow(payload.new as UserAuthorization);
+              }
+            }
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'user_notifications', filter: `user_id=eq.${activeUser.id}` },
+            () => {
+              fetchUserProfile(activeUser.id, activeUser.email);
+            }
+          )
           .subscribe();
 
         return () => {
@@ -229,6 +319,8 @@ export default function App() {
       } else {
         console.log("Auth System Observer:", event, "| Session Ended. Clearing Ledger.");
         setProfile(null);
+        setAuthRow(null);
+        setNotifications([]);
         setSavedShipments([]);
         setSelectedShipment(null);
       }
@@ -266,6 +358,8 @@ export default function App() {
     await supabase.auth.signOut();
     setUser(null);
     setProfile(null);
+    setAuthRow(null);
+    setNotifications([]);
   };
 
   const handleOptimisticCreate = (newShipment: Shipment) => {
@@ -330,13 +424,30 @@ export default function App() {
     return <AuthGateway onLogin={handleLogin} />;
   }
 
-  // RESTRICTION CHECK:
+  // RESTRICTION CHECK 1:
   // If user is not approved, block them entirely from entering the website to make shipments
   if (profile && !profile.is_approved) {
     return (
       <PendingApproval
         email={user.email || ''}
         userId={user.id}
+        onRefresh={() => fetchUserProfile(user.id, user.email)}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  // RESTRICTION CHECK 2:
+  // If monthly subscription is due / expired / suspended, block shipment creation and display the WhatsApp payment renewal gate
+  if (isSubscriptionDue) {
+    return (
+      <SubscriptionDue
+        email={user.email || ''}
+        userId={user.id}
+        dueMessage={dueMessage}
+        status={authRow?.status || profile?.subscription_status || 'expired'}
+        expiresAt={authRow?.subscription_expires_at || profile?.subscription_expires_at}
+        whatsappNumber={authRow?.whatsapp_number}
         onRefresh={() => fetchUserProfile(user.id, user.email)}
         onLogout={handleLogout}
       />
@@ -519,12 +630,43 @@ export default function App() {
 
           <button 
             onClick={handleOpenForge}
-            className="flex items-center gap-2 bg-fedex-purple hover:bg-purple-700 text-white px-4 md:px-6 py-2 rounded-xl font-bold text-xs transition-all active:scale-95 shadow-lg shadow-fedex-purple/20 shrink-0 cursor-pointer"
+            disabled={isSubscriptionDue || (profile ? !profile.is_approved : false)}
+            className="flex items-center gap-2 bg-fedex-purple hover:bg-purple-700 text-white px-4 md:px-6 py-2 rounded-xl font-bold text-xs transition-all active:scale-95 shadow-lg shadow-fedex-purple/20 shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Plus className="w-4 h-4" />
             <span>New Shipment</span>
           </button>
         </header>
+
+        {/* Subscription / Admin Notification Banner (shown if admin posted a notice/due_message before expiry) */}
+        {customNoticeMessage && !dismissDueBanner && (
+          <div className="bg-purple-50 border-b border-purple-200 px-4 md:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3 text-purple-950 z-20 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <Bell className="w-4 h-4 text-fedex-purple shrink-0" />
+              <p className="text-xs font-medium text-purple-900">
+                <strong className="font-bold text-fedex-purple">Dispatch Notice:</strong> {customNoticeMessage}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href={`https://wa.me/${(authRow?.whatsapp_number || '2347018204527').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`Hello Admin, regarding my monthly subscription notice (${user.email}): `)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-1 rounded-lg text-xs transition-colors inline-flex items-center gap-1.5"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                Pay via WhatsApp
+              </a>
+              <button
+                onClick={() => setDismissDueBanner(true)}
+                className="text-purple-600 hover:text-purple-900 p-1 cursor-pointer"
+                title="Dismiss"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Profile Incomplete Notification Banner */}
         {!isProfileComplete && !dismissProfileBanner && (
@@ -589,6 +731,8 @@ export default function App() {
         onOptimisticCreate={handleOptimisticCreate}
         userId={user.id}
         profile={profile}
+        isSubscriptionDue={isSubscriptionDue}
+        dueMessage={dueMessage}
       />
 
       {/* Profile Management & Prompt Modal */}

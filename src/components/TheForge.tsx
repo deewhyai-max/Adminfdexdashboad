@@ -37,7 +37,8 @@ import {
   ChevronDown,
   ChevronUp,
   Sparkles,
-  Barcode
+  Barcode,
+  MessageCircle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Shipment, ShipmentStatus, ShipmentHistoryItem, RouteWaypoint, UserProfile } from '../types';
@@ -69,6 +70,8 @@ interface TheForgeProps {
   onOptimisticCreate: (shipment: Shipment) => void;
   userId: string;
   profile?: UserProfile | null;
+  isSubscriptionDue?: boolean;
+  dueMessage?: string;
 }
 
 export const SERVICE_TYPE_OPTIONS = [
@@ -189,7 +192,7 @@ export const getInitialFormData = () => ({
   estimatedDeliveryDate: getDefaultDeliveryDate(),
 });
 
-export default function TheForge({ isOpen, onClose, onShipmentCreated, onOptimisticCreate, userId, profile }: TheForgeProps) {
+export default function TheForge({ isOpen, onClose, onShipmentCreated, onOptimisticCreate, userId, profile, isSubscriptionDue = false, dueMessage }: TheForgeProps) {
   const [formData, setFormData] = useState(getInitialFormData);
   const [trackingId, setTrackingId] = useState<string>(generateTrackingId);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
@@ -518,6 +521,13 @@ export default function TheForge({ isOpen, onClose, onShipmentCreated, onOptimis
         throw new Error("Shipment Authorization Denied: Your account is pending administrator approval. You cannot create shipments at this time.");
       }
 
+      if (isSubscriptionDue) {
+        throw new Error(
+          dueMessage ||
+          "SUBSCRIPTION DUE: Your monthly Global Dispatch subscription (₦5,000) is DUE for renewal. Please send your ₦5,000 payment receipt via WhatsApp (+2347018204527) to unlock shipment creation."
+        );
+      }
+
       // Check session if possible, but do not block if userId is already established
       try {
         const { data: { session } } = await supabase.auth.getSession();
@@ -660,10 +670,23 @@ export default function TheForge({ isOpen, onClose, onShipmentCreated, onOptimis
             {/* Form */}
             <div className="flex-1 overflow-y-auto p-6 md:p-8 relative">
               <form onSubmit={handleSubmit} className="space-y-6">
-                {error && (
-                  <div className="bg-red-50 border border-red-200 text-red-600 p-4 rounded-xl text-[10px] font-bold uppercase tracking-widest flex items-center gap-2">
-                    <ShieldAlert className="w-4 h-4 shrink-0" />
-                    {error}
+                {(error || isSubscriptionDue) && (
+                  <div className="bg-red-50 border border-red-200 text-red-700 p-4 rounded-xl text-xs font-semibold leading-relaxed space-y-2.5">
+                    <div className="flex items-start gap-2.5">
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                      <span>{isSubscriptionDue ? (dueMessage || error) : error}</span>
+                    </div>
+                    {(isSubscriptionDue || /subscription|due|whatsapp|5,000|expired|suspended/i.test(error || '')) && (
+                      <a
+                        href={`https://wa.me/2347018204527?text=${encodeURIComponent(`Hello Admin, I need to renew my ₦5,000 monthly platform subscription (${profile?.email || userId}).`)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-2 rounded-lg text-xs transition-colors"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        Send Receipt on WhatsApp (+2347018204527)
+                      </a>
+                    )}
                   </div>
                 )}
                 
@@ -904,11 +927,47 @@ export default function TheForge({ isOpen, onClose, onShipmentCreated, onOptimis
                         </div>
                         
                         <div className="space-y-4">
+                          {/* 1. Quick Category Chips */}
+                          <div className="space-y-1.5">
+                            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Quick Package Selection</label>
+                            <div className="flex flex-wrap gap-1.5">
+                              {[
+                                { label: '🚗 Car / Vehicle', type: 'Car / Vehicle' },
+                                { label: '📦 Standard Box', type: 'Box' },
+                                { label: '✉️ Envelope', type: 'FedEx Envelope' },
+                                { label: '🏗️ Freight / Pallet', type: 'Pallet / Freight' },
+                                { label: '✍️ Custom Package', type: 'Custom (Write your own)' }
+                              ].map(item => {
+                                const isSelected = formData.packageType === item.type || (item.type === 'Car / Vehicle' && formData.packageType?.includes('Car'));
+                                return (
+                                  <button
+                                    key={item.label}
+                                    type="button"
+                                    onClick={() => {
+                                      setFormData({
+                                        ...formData,
+                                        packageType: item.type,
+                                        customPackageType: item.type.includes('Custom') || item.type.includes('Car') ? formData.customPackageType : ''
+                                      });
+                                    }}
+                                    className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                                      isSelected
+                                        ? 'bg-fedex-purple text-white shadow-xs scale-[1.02]'
+                                        : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-300'
+                                    }`}
+                                  >
+                                    {item.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            {/* Package Type */}
+                            {/* Package Type Dropdown */}
                             <div className="space-y-1.5">
                               <div className="flex items-center justify-between">
-                                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Package Type</label>
+                                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Full Carrier Package Options</label>
                                 {formData.packageType && (formData.packageType.includes('Car') || formData.packageType.includes('Vehicle')) && (
                                   <span className="inline-flex items-center gap-1 text-[9px] font-black text-fedex-purple bg-purple-50 px-2 py-0.5 rounded-md">
                                     <Car className="w-3 h-3" /> Vehicle Transport
@@ -938,7 +997,7 @@ export default function TheForge({ isOpen, onClose, onShipmentCreated, onOptimis
 
                             {/* Number of Packages */}
                             <div className="space-y-1.5">
-                              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Num. of Packages</label>
+                              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Num. of Packages / Units</label>
                               <input
                                 type="number"
                                 min="1"
@@ -955,25 +1014,27 @@ export default function TheForge({ isOpen, onClose, onShipmentCreated, onOptimis
                             formData.packageType === 'Car / Vehicle' ||
                             formData.packageType === 'Car / Automobile Transport' ||
                             !PACKAGE_TYPE_OPTIONS.includes(formData.packageType)) && (
-                            <div className="p-3 bg-purple-50/70 border border-purple-200 rounded-xl space-y-1.5">
-                              <label className="text-[9px] font-black uppercase tracking-wider text-fedex-purple flex items-center justify-between">
-                                <span className="flex items-center gap-1.5">
+                            <div className="p-3.5 bg-purple-50/80 border border-purple-200 rounded-2xl space-y-2">
+                              <div className="flex items-center justify-between">
+                                <label className="text-[10px] font-black uppercase tracking-wider text-fedex-purple flex items-center gap-1.5">
                                   {formData.packageType?.includes('Car') || formData.packageType?.includes('Vehicle') ? (
                                     <Car className="w-3.5 h-3.5 text-fedex-purple" />
                                   ) : (
                                     <Edit3 className="w-3.5 h-3.5 text-fedex-purple" />
                                   )}
                                   {formData.packageType?.includes('Car') || formData.packageType?.includes('Vehicle')
-                                    ? 'Specify Car / Vehicle Details (Make, Model, Year)'
-                                    : 'Write Your Custom Package Name / Description'}
-                                </span>
-                                <span className="text-[8px] font-bold text-slate-400 lowercase">saved with shipment</span>
-                              </label>
+                                    ? 'Specify Vehicle Details (Make, Model, Year)'
+                                    : 'Write Your Custom Package Name / Item'}
+                                </label>
+                                <span className="text-[8px] font-bold text-slate-400 uppercase tracking-wider">Direct Input</span>
+                              </div>
+
                               <input
                                 type="text"
+                                autoFocus
                                 placeholder={
                                   formData.packageType?.includes('Car') || formData.packageType?.includes('Vehicle')
-                                    ? 'e.g. 2024 Mercedes-Benz G63 AMG / Tesla Model S / Sedan'
+                                    ? 'e.g. 2024 Mercedes-Benz G63 AMG / Tesla Model S / Luxury SUV'
                                     : 'e.g. Luxury Timepiece, Sovereign Gold Vault, Heavy Machinery'
                                 }
                                 value={formData.customPackageType || ''}
@@ -985,9 +1046,72 @@ export default function TheForge({ isOpen, onClose, onShipmentCreated, onOptimis
                                     packageName: val || formData.packageName
                                   });
                                 }}
-                                className="w-full bg-white border border-purple-200 rounded-lg px-3.5 py-2.5 text-xs font-bold text-slate-900 outline-none focus:border-fedex-purple focus:ring-2 focus:ring-fedex-purple/20 shadow-xs"
+                                className="w-full bg-white border border-purple-200 rounded-xl px-3.5 py-3 text-xs font-bold text-slate-900 outline-none focus:border-fedex-purple focus:ring-2 focus:ring-fedex-purple/20 shadow-xs"
                                 style={{ fontSize: '16px' }}
                               />
+
+                              {/* Quick One-Tap Suggestions */}
+                              {formData.packageType?.includes('Car') || formData.packageType?.includes('Vehicle') ? (
+                                <div className="space-y-1 pt-1">
+                                  <div className="flex flex-wrap gap-1 items-center">
+                                    <span className="text-[8px] font-bold text-slate-400 mr-1 uppercase">1-Tap Vehicle Suggestions:</span>
+                                    {['Sedan', 'SUV', 'Luxury Sports Car', 'Truck / Pickup', 'Electric Vehicle (EV)'].map(preset => (
+                                      <button
+                                        key={preset}
+                                        type="button"
+                                        onClick={() => {
+                                          setFormData({
+                                            ...formData,
+                                            customPackageType: preset,
+                                            packageName: preset
+                                          });
+                                        }}
+                                        className={`px-2 py-1 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
+                                          formData.customPackageType === preset
+                                            ? 'bg-fedex-purple text-white'
+                                            : 'bg-white border border-purple-200 text-purple-700 hover:bg-purple-100'
+                                        }`}
+                                      >
+                                        + {preset}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="space-y-1 pt-1">
+                                  <div className="flex flex-wrap gap-1 items-center">
+                                    <span className="text-[8px] font-bold text-slate-400 mr-1 uppercase">Quick Examples:</span>
+                                    {['Luxury Watch / Jewelry', 'Electronics / Laptop', 'Commercial Machinery', 'Secured Vault Crate', 'Fine Art'].map(preset => (
+                                      <button
+                                        key={preset}
+                                        type="button"
+                                        onClick={() => {
+                                          setFormData({
+                                            ...formData,
+                                            customPackageType: preset,
+                                            packageName: preset
+                                          });
+                                        }}
+                                        className={`px-2 py-1 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
+                                          formData.customPackageType === preset
+                                            ? 'bg-fedex-purple text-white'
+                                            : 'bg-white border border-purple-200 text-purple-700 hover:bg-purple-100'
+                                        }`}
+                                      >
+                                        + {preset}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Confirmation Badge */}
+                              <div className="text-[10px] font-bold text-slate-500 flex items-center gap-1.5 pt-1 border-t border-purple-100">
+                                <span>Shipment Item:</span>
+                                <span className="font-black text-fedex-purple bg-white px-2 py-0.5 rounded border border-purple-200">
+                                  {formData.customPackageType?.trim() || formData.packageType || 'Box'}
+                                </span>
+                              </div>
                             </div>
                           )}
                         </div>
@@ -1541,8 +1665,8 @@ export default function TheForge({ isOpen, onClose, onShipmentCreated, onOptimis
                 <div className="pt-8">
                   <button
                     type="submit"
-                    disabled={isInitializing}
-                    className="w-full bg-fedex-orange hover:bg-orange-600 text-white font-black py-5 rounded-2xl transition-all active:scale-[0.98] shadow-xl shadow-fedex-orange/20 flex items-center justify-center gap-3 uppercase tracking-widest disabled:opacity-50 text-sm cursor-pointer"
+                    disabled={isInitializing || isSubscriptionDue}
+                    className="w-full bg-fedex-orange hover:bg-orange-600 text-white font-black py-5 rounded-2xl transition-all active:scale-[0.98] shadow-xl shadow-fedex-orange/20 flex items-center justify-center gap-3 uppercase tracking-widest disabled:opacity-50 disabled:cursor-not-allowed text-sm cursor-pointer"
                   >
                     {isInitializing ? (
                       <div className="flex items-center gap-2">

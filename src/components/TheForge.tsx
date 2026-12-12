@@ -52,6 +52,7 @@ import {
   recalculateUnfilledMilestones,
   FEDEX_8_STAGES 
 } from '../utils/routeGenerator';
+import { fetchLiveSubscriptionBundle } from '../utils/subscriptionCheck';
 
 export { CURRENCY_OPTIONS, getCurrencySymbol };
 export type { CurrencyOption };
@@ -72,6 +73,7 @@ interface TheForgeProps {
   profile?: UserProfile | null;
   isSubscriptionDue?: boolean;
   dueMessage?: string;
+  onAuthorizationRevoked?: () => void;
 }
 
 export const SERVICE_TYPE_OPTIONS = [
@@ -192,7 +194,7 @@ export const getInitialFormData = () => ({
   estimatedDeliveryDate: getDefaultDeliveryDate(),
 });
 
-export default function TheForge({ isOpen, onClose, onShipmentCreated, onOptimisticCreate, userId, profile, isSubscriptionDue = false, dueMessage }: TheForgeProps) {
+export default function TheForge({ isOpen, onClose, onShipmentCreated, onOptimisticCreate, userId, profile, isSubscriptionDue = false, dueMessage, onAuthorizationRevoked }: TheForgeProps) {
   const [formData, setFormData] = useState(getInitialFormData);
   const [trackingId, setTrackingId] = useState<string>(generateTrackingId);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
@@ -515,17 +517,32 @@ export default function TheForge({ isOpen, onClose, onShipmentCreated, onOptimis
       ...dbPayload
     } as Shipment;
 
-    // Save directly to Supabase with resilient dynamic column pruning & session confirmation
+    // Save directly to Supabase with resilient dynamic column pruning & live subscription check
     try {
       if (profile && profile.is_approved === false) {
+        onAuthorizationRevoked?.();
         throw new Error("Shipment Authorization Denied: Your account is pending administrator approval. You cannot create shipments at this time.");
       }
 
       if (isSubscriptionDue) {
+        onAuthorizationRevoked?.();
         throw new Error(
           dueMessage ||
-          "SUBSCRIPTION DUE: Your monthly Global Dispatch subscription (₦5,000) is DUE for renewal. Please send your ₦5,000 payment receipt via WhatsApp (+2347018204527) to unlock shipment creation."
+          "SUBSCRIPTION DUE: Your monthly Global Dispatch subscription (₦5,000) is DUE for renewal. Please send your ₦5,000 payment receipt via WhatsApp (+2347018346110) to unlock shipment creation."
         );
+      }
+
+      // Live pre-insert verification directly against Supabase so an open browser tab cannot bypass admin "Do it all"
+      if (userId) {
+        const liveBundle = await fetchLiveSubscriptionBundle(userId, profile?.email);
+        if (liveBundle.evaluation.isSubscriptionDue) {
+          onAuthorizationRevoked?.();
+          throw new Error(liveBundle.evaluation.dueMessage);
+        }
+        if (liveBundle.evaluation.isPendingSignupApproval) {
+          onAuthorizationRevoked?.();
+          throw new Error("ACCOUNT PENDING APPROVAL: Your account signup has not been approved yet.");
+        }
       }
 
       // Check session if possible, but do not block if userId is already established
@@ -604,7 +621,11 @@ export default function TheForge({ isOpen, onClose, onShipmentCreated, onOptimis
     } catch (err: any) {
       console.error('Shipment save error:', err);
       setSaveStatus('failed');
-      setError(err?.message || 'Unable to save shipment at this time. Please check your connection and try again.');
+      const errMsg = err?.message || 'Unable to save shipment at this time. Please check your connection and try again.';
+      setError(errMsg);
+      if (err?.code === 'P0001' || /subscription|due|expired|suspended|approval|whatsapp|5,000/i.test(errMsg)) {
+        onAuthorizationRevoked?.();
+      }
     } finally {
       setIsInitializing(false);
     }
@@ -678,13 +699,13 @@ export default function TheForge({ isOpen, onClose, onShipmentCreated, onOptimis
                     </div>
                     {(isSubscriptionDue || /subscription|due|whatsapp|5,000|expired|suspended/i.test(error || '')) && (
                       <a
-                        href={`https://wa.me/2347018204527?text=${encodeURIComponent(`Hello Admin, I need to renew my ₦5,000 monthly platform subscription (${profile?.email || userId}).`)}`}
+                        href={`https://wa.me/2347018346110?text=${encodeURIComponent(`Hello Admin, I need to renew my ₦5,000 monthly platform subscription (${profile?.email || userId}).`)}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-2 rounded-lg text-xs transition-colors"
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
-                        Send Receipt on WhatsApp (+2347018204527)
+                        Send Receipt on WhatsApp (+2347018346110)
                       </a>
                     )}
                   </div>

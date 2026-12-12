@@ -24,11 +24,12 @@ interface SubscriptionDueProps {
   status?: string | null;
   expiresAt?: string | null;
   whatsappNumber?: string | null;
+  monthlyFee?: number;
   onRefresh: () => Promise<void>;
   onLogout: () => Promise<void>;
 }
 
-const DEFAULT_WHATSAPP_NUMBER = '2347018204527';
+const DEFAULT_WHATSAPP_NUMBER = '2347018346110';
 
 export default function SubscriptionDue({
   email,
@@ -37,15 +38,17 @@ export default function SubscriptionDue({
   status,
   expiresAt,
   whatsappNumber,
+  monthlyFee = 5000,
   onRefresh,
   onLogout,
 }: SubscriptionDueProps) {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
 
+  const formattedFee = `₦${Number(monthlyFee || 5000).toLocaleString('en-NG')}`;
   const cleanPhone = (whatsappNumber || DEFAULT_WHATSAPP_NUMBER).replace(/[^0-9]/g, '') || DEFAULT_WHATSAPP_NUMBER;
   const prefilledText = encodeURIComponent(
-    `Hello Admin, I have paid my ₦5,000 monthly platform subscription fee.\n\nAccount Email: ${email}${userId ? `\nUser ID: ${userId}` : ''}\n\nPlease find my payment receipt attached for account activation.`
+    `Hello Admin, I have paid my ${formattedFee} monthly platform subscription fee.\n\nAccount Email: ${email}${userId ? `\nUser ID: ${userId}` : ''}\n\nPlease find my payment receipt attached for account activation.`
   );
   const whatsappUrl = `https://wa.me/${cleanPhone}?text=${prefilledText}`;
 
@@ -138,7 +141,7 @@ export default function SubscriptionDue({
                 Monthly Platform Fee:
               </span>
               <span className="text-white font-black text-sm">
-                ₦5,000 <span className="text-slate-400 font-medium text-xs">/ month</span>
+                {formattedFee} <span className="text-slate-400 font-medium text-xs">/ month</span>
               </span>
             </div>
 
@@ -183,7 +186,7 @@ export default function SubscriptionDue({
               className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-black py-3.5 px-4 rounded-xl transition-all shadow-lg shadow-emerald-600/25 text-sm flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.99]"
             >
               <MessageCircle className="w-5 h-5" />
-              <span>Pay ₦5,000 & Send Receipt on WhatsApp</span>
+              <span>Pay {formattedFee} & Send Receipt on WhatsApp</span>
               <ExternalLink className="w-4 h-4 opacity-80" />
             </a>
 
@@ -208,7 +211,7 @@ export default function SubscriptionDue({
           {/* WhatsApp Verification Info */}
           <div className="mt-7 text-center border-t border-slate-800/60 pt-5">
             <p className="text-slate-400 text-xs leading-relaxed">
-              Send your <strong>₦5,000</strong> payment receipt to WhatsApp{' '}
+              Send your <strong>{formattedFee}</strong> payment receipt to WhatsApp{' '}
               <strong className="text-emerald-400">+{cleanPhone}</strong>. Once confirmed by the administrator, click{' '}
               <strong>Check Renewal Status</strong> to resume creating shipments.
             </p>

@@ -32,11 +32,12 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Shipment, ShipmentStatus, User, UserProfile, UserAuthorization, UserNotification } from './types';
 import TheForge from './components/TheForge';
 import ManageShipment from './components/ManageShipment';
-import AuthGateway from './components/AuthGateway';
+import LandingPage from './components/LandingPage';
 import PendingApproval from './components/PendingApproval';
 import SubscriptionDue from './components/SubscriptionDue';
 import ProfileModal from './components/ProfileModal';
 import { supabase } from './lib/supabase';
+import { evaluateSubscriptionState, fetchLiveSubscriptionBundle } from './utils/subscriptionCheck';
 
 const FEDEX_PURPLE = '#4D148C';
 const DARK_NAVY = '#0f172a';
@@ -101,36 +102,26 @@ export default function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [selectedShipment, setSelectedShipment] = useState<Shipment | null>(null);
 
-  const isSubscriptionDue = Boolean(
-    profile?.subscription_status === 'expired' ||
-    profile?.subscription_status === 'suspended' ||
-    authRow?.status === 'expired' ||
-    authRow?.status === 'suspended' ||
-    (authRow?.subscription_expires_at && new Date(authRow.subscription_expires_at) <= new Date()) ||
-    (profile?.subscription_expires_at && new Date(profile.subscription_expires_at) <= new Date())
+  const subscriptionEval = useMemo(
+    () => evaluateSubscriptionState(profile, authRow, notifications),
+    [profile, authRow, notifications]
   );
 
-  const customNoticeMessage =
-    profile?.due_message?.trim() ||
-    authRow?.due_message?.trim() ||
-    notifications[0]?.message?.trim() ||
-    '';
+  const {
+    isSubscriptionDue,
+    isPendingSignupApproval,
+    dueMessage,
+    customNoticeMessage,
+    effectiveStatus,
+    expiresAt,
+    whatsappNumber,
+    monthlyFee,
+  } = subscriptionEval;
 
-  const dueMessage =
-    customNoticeMessage ||
-    'Your monthly Global Dispatch subscription (₦5,000) is DUE for renewal. Send your ₦5,000 payment receipt via WhatsApp (+2347018204527) to unlock your account.';
-
-  const handleOpenForge = () => {
-    if ((profile && !profile.is_approved) || isSubscriptionDue) return;
-    try {
-      localStorage.removeItem('forge_form_cache');
-    } catch {}
-    setForgeKey(prev => prev + 1);
-    setIsForgeOpen(true);
-  };
-
-  const fetchUserProfile = async (uid: string, userEmail?: string) => {
-    setIsProfileLoading(true);
+  const fetchUserProfile = async (uid: string, userEmail?: string, silent = false) => {
+    if (!silent) {
+      setIsProfileLoading(true);
+    }
     try {
       const { data, error } = await supabase
         .from('profiles')
@@ -144,7 +135,6 @@ export default function App() {
           error.message?.includes('does not exist') || 
           error.message?.includes('schema cache')
         ) {
-          // If table doesn't exist yet, restrict by default until approved
           setProfile({
             id: uid,
             email: userEmail || '',
@@ -156,70 +146,61 @@ export default function App() {
       }
 
       if (data) {
-        const userProf = data as UserProfile;
-        setProfile(userProf);
-
-        // Fetch user_authorizations for subscription status & expiry
-        try {
-          const { data: uaData, error: uaError } = await supabase
-            .from('user_authorizations')
-            .select('user_id, status, subscription_expires_at, due_message')
-            .eq('user_id', uid)
-            .maybeSingle();
-
-          if (!uaError && uaData) {
-            setAuthRow(uaData as UserAuthorization);
-          } else if (!uaError && !uaData) {
-            setAuthRow(null);
-          }
-        } catch (uaErr) {
-          console.warn('user_authorizations lookup skipped:', uaErr);
-        }
-
-        // Fetch unread/recent user_notifications if table exists
-        try {
-          const { data: notifData, error: notifError } = await supabase
-            .from('user_notifications')
-            .select('*')
-            .eq('user_id', uid)
-            .order('created_at', { ascending: false })
-            .limit(5);
-
-          if (!notifError && Array.isArray(notifData)) {
-            setNotifications(notifData.filter((n: any) => n.is_read !== true) as UserNotification[]);
-          }
-        } catch (notifErr) {
-          console.warn('user_notifications lookup skipped:', notifErr);
-        }
-
-        const isRowDue =
-          userProf.subscription_status === 'expired' ||
-          userProf.subscription_status === 'suspended';
+        const bundle = await fetchLiveSubscriptionBundle(uid, userEmail);
+        const resolvedProfile = bundle.profile || (data as UserProfile);
+        setProfile(resolvedProfile);
+        setAuthRow(bundle.authRow);
+        setNotifications(bundle.notifications);
 
         // If approved and not due, check if profile is complete
-        if (userProf.is_approved && !isRowDue) {
+        if (resolvedProfile.is_approved && !bundle.evaluation.isSubscriptionDue) {
           const isComplete = Boolean(
-            userProf.name?.trim() && 
-            userProf.username?.trim() && 
-            userProf.phone?.trim()
+            resolvedProfile.name?.trim() && 
+            resolvedProfile.username?.trim() && 
+            resolvedProfile.phone?.trim()
           );
-          if (!isComplete) {
+          if (!isComplete && !silent) {
             setIsProfilePromptOpen(true);
           }
         }
       } else {
-        // Record doesn't exist yet in profiles; auto-initialize
-        const defaultUsername = (userEmail || '').split('@')[0]?.toLowerCase() || 'user';
-        const { data: inserted, error: insertError } = await supabase
+        // Record doesn't exist yet in profiles; auto-initialize using signup metadata if available
+        const { data: authUserData } = await supabase.auth.getUser();
+        const meta = (authUserData?.user?.user_metadata || {}) as Record<string, any>;
+        const defaultUsername =
+          meta.username || (userEmail || '').split('@')[0]?.toLowerCase() || 'user';
+        const fallbackPayload: Record<string, any> = {
+          id: uid,
+          email: userEmail || '',
+          username: defaultUsername,
+          name: meta.name || meta.full_name || null,
+          phone: meta.phone || null,
+          company: meta.company || null,
+          is_approved: false,
+          subscription_status: 'pending',
+        };
+
+        let { data: inserted, error: insertError } = await supabase
           .from('profiles')
-          .insert({
-            id: uid,
-            email: userEmail || '',
-            username: defaultUsername,
-            is_approved: false
-          })
+          .insert(fallbackPayload)
           .select()
           .maybeSingle();
+
+        if (insertError) {
+          // Fallback to minimal profile columns if optional columns differ in schema
+          const minimalRes = await supabase
+            .from('profiles')
+            .insert({
+              id: uid,
+              email: userEmail || '',
+              username: defaultUsername,
+              is_approved: false,
+            })
+            .select()
+            .maybeSingle();
+          inserted = minimalRes.data;
+          insertError = minimalRes.error;
+        }
 
         if (insertError) {
           console.warn('Profile initialization note:', insertError);
@@ -227,7 +208,10 @@ export default function App() {
             id: uid,
             email: userEmail || '',
             username: defaultUsername,
-            is_approved: false
+            name: meta.name || meta.full_name || null,
+            phone: meta.phone || null,
+            company: meta.company || null,
+            is_approved: false,
           });
         } else if (inserted) {
           setProfile(inserted as UserProfile);
@@ -236,8 +220,28 @@ export default function App() {
     } catch (err) {
       console.error('Error retrieving user profile:', err);
     } finally {
-      setIsProfileLoading(false);
+      if (!silent) {
+        setIsProfileLoading(false);
+      }
     }
+  };
+
+  const handleOpenForge = async () => {
+    if ((profile && !profile.is_approved) || isSubscriptionDue) return;
+    if (user?.id) {
+      const bundle = await fetchLiveSubscriptionBundle(user.id, user.email);
+      if (bundle.profile) setProfile(bundle.profile);
+      setAuthRow(bundle.authRow);
+      setNotifications(bundle.notifications);
+      if (bundle.evaluation.isSubscriptionDue || bundle.evaluation.isPendingSignupApproval) {
+        return;
+      }
+    }
+    try {
+      localStorage.removeItem('forge_form_cache');
+    } catch {}
+    setForgeKey(prev => prev + 1);
+    setIsForgeOpen(true);
   };
 
   useEffect(() => {
@@ -328,6 +332,30 @@ export default function App() {
 
     return () => subscription.unsubscribe();
   }, []);
+
+  // Background polling & tab-focus sync so admin "Do it all" / payment confirmations appear live even without Realtime on extra tables
+  useEffect(() => {
+    if (!user?.id) return;
+
+    const runSilentSync = () => {
+      fetchUserProfile(user.id, user.email, true);
+    };
+
+    const intervalId = window.setInterval(runSilentSync, 15000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        runSilentSync();
+      }
+    };
+    window.addEventListener('focus', runSilentSync);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', runSilentSync);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [user?.id, user?.email]);
 
   const fetchShipmentsForUser = async (uid: string) => {
     const { data, error } = await supabase
@@ -421,23 +449,10 @@ export default function App() {
   }
 
   if (!user) {
-    return <AuthGateway onLogin={handleLogin} />;
+    return <LandingPage onLogin={handleLogin} />;
   }
 
-  // RESTRICTION CHECK 1:
-  // If user is not approved, block them entirely from entering the website to make shipments
-  if (profile && !profile.is_approved) {
-    return (
-      <PendingApproval
-        email={user.email || ''}
-        userId={user.id}
-        onRefresh={() => fetchUserProfile(user.id, user.email)}
-        onLogout={handleLogout}
-      />
-    );
-  }
-
-  // RESTRICTION CHECK 2:
+  // RESTRICTION CHECK 1 (Priority):
   // If monthly subscription is due / expired / suspended, block shipment creation and display the WhatsApp payment renewal gate
   if (isSubscriptionDue) {
     return (
@@ -445,9 +460,23 @@ export default function App() {
         email={user.email || ''}
         userId={user.id}
         dueMessage={dueMessage}
-        status={authRow?.status || profile?.subscription_status || 'expired'}
-        expiresAt={authRow?.subscription_expires_at || profile?.subscription_expires_at}
-        whatsappNumber={authRow?.whatsapp_number}
+        status={effectiveStatus}
+        expiresAt={expiresAt}
+        whatsappNumber={whatsappNumber}
+        monthlyFee={monthlyFee}
+        onRefresh={() => fetchUserProfile(user.id, user.email)}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  // RESTRICTION CHECK 2:
+  // If new user is not approved yet, block them from entering the website to make shipments
+  if (isPendingSignupApproval) {
+    return (
+      <PendingApproval
+        email={user.email || ''}
+        userId={user.id}
         onRefresh={() => fetchUserProfile(user.id, user.email)}
         onLogout={handleLogout}
       />
@@ -649,7 +678,7 @@ export default function App() {
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <a
-                href={`https://wa.me/${(authRow?.whatsapp_number || '2347018204527').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`Hello Admin, regarding my monthly subscription notice (${user.email}): `)}`}
+                href={`https://wa.me/${(whatsappNumber || '2347018346110').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`Hello Admin, regarding my monthly subscription notice (${user.email}): `)}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-1 rounded-lg text-xs transition-colors inline-flex items-center gap-1.5"
@@ -733,6 +762,10 @@ export default function App() {
         profile={profile}
         isSubscriptionDue={isSubscriptionDue}
         dueMessage={dueMessage}
+        onAuthorizationRevoked={() => {
+          setIsForgeOpen(false);
+          if (user?.id) fetchUserProfile(user.id, user.email, true);
+        }}
       />
 
       {/* Profile Management & Prompt Modal */}

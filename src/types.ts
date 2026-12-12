@@ -82,16 +82,27 @@ export interface UserProfile {
   address?: string | null;
   is_approved: boolean;
   role?: string | null;
+  status?: string | null;
   subscription_status?: string | null;
+  payment_status?: string | null;
+  is_due?: boolean | null;
   due_message?: string | null;
   subscription_expires_at?: string | null;
+  monthly_fee?: number | null;
+  whatsapp_number?: string | null;
   created_at?: string;
   updated_at?: string;
 }
 
 export interface UserAuthorization {
-  user_id: string;
+  id?: string;
+  user_id?: string;
+  email?: string | null;
   status?: string | null;
+  subscription_status?: string | null;
+  payment_status?: string | null;
+  approved_by_admin?: boolean | null;
+  is_due?: boolean | null;
   subscription_expires_at?: string | null;
   due_message?: string | null;
   monthly_fee?: number | null;

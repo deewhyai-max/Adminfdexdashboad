@@ -499,12 +499,9 @@ export default function App() {
       </AnimatePresence>
 
       {/* Sidebar / Drawer */}
-      <motion.aside 
-        initial={false}
-        animate={{ x: isSidebarOpen ? 0 : '-100%' }}
-        transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-        className={`fixed md:static inset-y-0 left-0 w-80 bg-slate-900 flex flex-col border-r border-slate-800 z-50 md:translate-x-0 ${
-          isSidebarOpen ? '' : 'md:flex'
+      <aside
+        className={`fixed md:static inset-y-0 left-0 w-80 max-w-[85vw] md:max-w-none bg-slate-900 flex flex-col border-r border-slate-800 z-50 shrink-0 transition-transform duration-300 ease-out md:translate-x-0 ${
+          isSidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         <div className="p-6 border-b border-slate-800">
@@ -520,7 +517,11 @@ export default function App() {
                 </span>
               </div>
             </div>
-            <button onClick={() => setIsSidebarOpen(false)} className="md:hidden text-slate-400">
+            <button
+              onClick={() => setIsSidebarOpen(false)}
+              aria-label="Close sidebar"
+              className="md:hidden text-slate-400 hover:text-white p-1 cursor-pointer"
+            >
               <X className="w-5 h-5" />
             </button>
           </div>
@@ -637,21 +638,22 @@ export default function App() {
             <span>Sign Out</span>
           </button>
         </div>
-      </motion.aside>
+      </aside>
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col min-w-0 h-full relative">
-        <header className="h-16 border-b border-slate-200 flex items-center justify-between px-4 md:px-8 bg-white shrink-0 shadow-sm z-30">
-          <div className="flex items-center gap-4 min-w-0">
-            <button 
+        <header className="h-16 border-b border-slate-200 flex items-center justify-between gap-2 px-3 sm:px-4 md:px-8 bg-white shrink-0 shadow-sm z-30">
+          <div className="flex items-center gap-2 sm:gap-3.5 min-w-0 flex-1">
+            <button
               onClick={() => setIsSidebarOpen(true)}
-              className="md:hidden p-2 text-slate-900"
+              aria-label="Open shipments menu"
+              className="md:hidden p-2 -ml-1 text-slate-900 hover:bg-slate-100 rounded-lg shrink-0 cursor-pointer"
             >
               <Menu className="w-6 h-6" />
             </button>
-            <div className="flex items-center gap-3">
-              <div className="h-8 w-1 bg-fedex-purple rounded-full shrink-0" />
-              <h2 className="text-slate-900 font-black text-xs md:text-sm tracking-widest uppercase truncate">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="h-7 md:h-8 w-1 bg-fedex-purple rounded-full shrink-0" />
+              <h2 className="text-slate-900 font-black text-[11px] sm:text-xs md:text-sm tracking-wider md:tracking-widest uppercase truncate">
                 Global <span className="text-fedex-purple">Dispatch Portal</span>
               </h2>
             </div>
@@ -660,9 +662,9 @@ export default function App() {
           <button 
             onClick={handleOpenForge}
             disabled={isSubscriptionDue || (profile ? !profile.is_approved : false)}
-            className="flex items-center gap-2 bg-fedex-purple hover:bg-purple-700 text-white px-4 md:px-6 py-2 rounded-xl font-bold text-xs transition-all active:scale-95 shadow-lg shadow-fedex-purple/20 shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex items-center gap-1.5 sm:gap-2 bg-fedex-purple hover:bg-purple-700 text-white px-3 sm:px-4 md:px-6 py-2 rounded-xl font-bold text-xs transition-all active:scale-95 shadow-lg shadow-fedex-purple/20 shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 shrink-0" />
             <span>New Shipment</span>
           </button>
         </header>
